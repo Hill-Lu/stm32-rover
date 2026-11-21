@@ -1,0 +1,51 @@
+# CMake / Ninja build directories and local overrides
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/CMakeUserPresets.json
+/CMakeCache.txt
+/CMakeFiles/
+/cmake_install.cmake
+/compile_commands.json
+/build.ninja
+/.ninja_deps
+/.ninja_log
+/.cmake/
+
+# Compiled firmware and intermediate files
+*.elf
+*.axf
+*.hex
+*.bin
+*.map
+*.o
+*.obj
+*.d
+*.su
+
+# CubeMX temporary output
+/mx.scratch
+*.ioc.bak
+
+# Keep shared VS Code configuration and STM32 toolchain metadata
+/.vscode/*
+!/.vscode/launch.json
+!/.vscode/settings.json
+!/.vscode/c_cpp_properties.json
+!/.vscode/tasks.json
+!/.vscode/extensions.json
+/.settings/*
+!/.settings/ide.store.json
+!/.settings/bundles.store.json
+!/.settings/bundles-lock.store.json
+
+# Local editor and OS files
+/.cache/
+/.history/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

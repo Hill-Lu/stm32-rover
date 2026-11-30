@@ -4,6 +4,7 @@
 
 #include <string.h>
 
+#define MANUAL_DRIVE_SPEED 65
 #define MANUAL_TIMEOUT_MS 500U
 #define COMMAND_QUEUE_SIZE 32U
 
@@ -130,10 +131,10 @@ static const char *HandleCommand(char command)
   const char *reply;
   switch (command)
   {
-    case 'F': Car_SetSpeed(LINE_SLOW_SPEED, LINE_SLOW_SPEED); reply = "OK F\r\n"; break;
-    case 'B': Car_SetSpeed(-LINE_SLOW_SPEED, -LINE_SLOW_SPEED); reply = "OK B\r\n"; break;
-    case 'L': Car_SetSpeed(0, LINE_SLOW_SPEED); reply = "OK L\r\n"; break;
-    case 'R': Car_SetSpeed(LINE_SLOW_SPEED, 0); reply = "OK R\r\n"; break;
+    case 'F': Car_SetSpeed(MANUAL_DRIVE_SPEED, MANUAL_DRIVE_SPEED); reply = "OK F\r\n"; break;
+    case 'B': Car_SetSpeed(-MANUAL_DRIVE_SPEED, -MANUAL_DRIVE_SPEED); reply = "OK B\r\n"; break;
+    case 'L': Car_SetSpeed(0, MANUAL_DRIVE_SPEED); reply = "OK L\r\n"; break;
+    case 'R': Car_SetSpeed(MANUAL_DRIVE_SPEED, 0); reply = "OK R\r\n"; break;
     default: return "ERR COMMAND\r\n";
   }
   last_direction_at = HAL_GetTick();

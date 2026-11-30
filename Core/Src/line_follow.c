@@ -7,9 +7,14 @@
     (IR_RIGHT_OUTER_BLACK_LEVEL != 0 && IR_RIGHT_OUTER_BLACK_LEVEL != 1)
 #error Black levels must be 0 or 1
 #endif
-#if LINE_SLOW_SPEED < 0 || LINE_SLOW_SPEED > LINE_BASE_SPEED || \
-    LINE_BASE_SPEED > LINE_FAST_SPEED || LINE_FAST_SPEED > 100
-#error Speeds must satisfy 0 <= slow <= base <= fast <= 100
+#if LINE_MEDIUM_INNER_SPEED < 0 || LINE_MEDIUM_INNER_SPEED >= LINE_LIGHT_INNER_SPEED || \
+    LINE_LIGHT_INNER_SPEED >= LINE_BASE_SPEED || LINE_BASE_SPEED >= LINE_LIGHT_OUTER_SPEED || \
+    LINE_LIGHT_OUTER_SPEED >= LINE_MEDIUM_OUTER_SPEED || \
+    LINE_MEDIUM_OUTER_SPEED > LINE_HARD_OUTER_SPEED || LINE_HARD_OUTER_SPEED > 100 || \
+    LINE_SEARCH_INNER_SPEED < 0 || LINE_SEARCH_INNER_SPEED >= LINE_SEARCH_OUTER_SPEED || \
+    LINE_SEARCH_OUTER_SPEED >= LINE_BASE_SPEED || \
+    LINE_UNCLEAR_SPEED_PCT <= 0 || LINE_UNCLEAR_SPEED_PCT >= 100
+#error Invalid line-follow PWM settings
 #endif
 
 #if LINE_UART_LOG_ENABLED
@@ -28,6 +33,11 @@ volatile int line_right;
 const char * volatile line_action = "OBSERVE";
 static uint32_t started_at;
 static uint32_t last_control;
+static int last_valid_left;
+static int last_valid_right;
+static int last_turn; /* -1 for left, +1 for right, 0 before the first turn. */
+static bool recovering;
+static uint32_t recovery_started;
 #if LINE_UART_LOG_ENABLED
 static uint32_t last_log;
 static uint32_t tx_started;
@@ -36,9 +46,18 @@ volatile uint32_t line_uart_failures;
 static uint8_t banner_sent;
 #endif
 
+static void ClearTrackingHistory(void)
+{
+  last_valid_left = 0;
+  last_valid_right = 0;
+  last_turn = 0;
+  recovering = false;
+}
+
 void LineFollow_Init(void)
 {
   Car_Stop();
+  ClearTrackingHistory();
   line_left = 0;
   line_right = 0;
   started_at = HAL_GetTick();
@@ -74,14 +93,51 @@ void LineFollow_Update(bool tracking)
     {
       case 0x6: left = LINE_BASE_SPEED; right = LINE_BASE_SPEED; action = "STRAIGHT"; break;
       case 0x4:
-      case 0xC: left = LINE_SLOW_SPEED; right = LINE_FAST_SPEED; action = "LEFT"; break;
-      case 0x8: right = LINE_FAST_SPEED; action = "LEFT_HARD"; break;
+      case 0xE: left = LINE_LIGHT_INNER_SPEED; right = LINE_LIGHT_OUTER_SPEED; action = "LEFT_LIGHT"; break;
+      case 0xC: left = LINE_MEDIUM_INNER_SPEED; right = LINE_MEDIUM_OUTER_SPEED; action = "LEFT_MEDIUM"; break;
+      case 0x8: right = LINE_HARD_OUTER_SPEED; action = "LEFT_HARD"; break;
       case 0x2:
-      case 0x3: left = LINE_FAST_SPEED; right = LINE_SLOW_SPEED; action = "RIGHT"; break;
-      case 0x1: left = LINE_FAST_SPEED; action = "RIGHT_HARD"; break;
-      case 0x0: action = "LOST"; break;
+      case 0x7: left = LINE_LIGHT_OUTER_SPEED; right = LINE_LIGHT_INNER_SPEED; action = "RIGHT_LIGHT"; break;
+      case 0x3: left = LINE_MEDIUM_OUTER_SPEED; right = LINE_MEDIUM_INNER_SPEED; action = "RIGHT_MEDIUM"; break;
+      case 0x1: left = LINE_HARD_OUTER_SPEED; action = "RIGHT_HARD"; break;
       case 0xF: action = "WIDE_CROSS"; break;
+      case 0x0: action = "LOST"; break;
       default: action = "UNCLEAR"; break;
+    }
+    if (left != 0 || right != 0)
+    {
+      recovering = false;
+      last_valid_left = left;
+      last_valid_right = right;
+      /* Straight retains the last turn direction for a subsequent line loss. */
+      if (left != right) last_turn = left < right ? -1 : 1;
+    }
+    else if (pattern == 0xF)
+      ClearTrackingHistory();
+    else if (last_valid_left != 0 || last_valid_right != 0)
+    {
+      bool lost = pattern == 0;
+      /* Both types of invalid samples share one start time. */
+      if (!recovering)
+      {
+        recovery_started = now;
+        recovering = true;
+      }
+      uint32_t elapsed = now - recovery_started;
+      if ((lost && last_turn == 0) || elapsed >= (lost ? LINE_LOST_MS : LINE_UNCLEAR_MS))
+        ClearTrackingHistory(); /* Stay stopped until a valid sample. */
+      else if (!lost)
+      {
+        left = last_valid_left * LINE_UNCLEAR_SPEED_PCT / 100;
+        right = last_valid_right * LINE_UNCLEAR_SPEED_PCT / 100;
+        action = "UNCLEAR_SLOW";
+      }
+      else
+      {
+        left = last_turn < 0 ? LINE_SEARCH_INNER_SPEED : LINE_SEARCH_OUTER_SPEED;
+        right = last_turn < 0 ? LINE_SEARCH_OUTER_SPEED : LINE_SEARCH_INNER_SPEED;
+        action = last_turn < 0 ? "SEARCH_LEFT" : "SEARCH_RIGHT";
+      }
     }
   }
   if (tracking)
